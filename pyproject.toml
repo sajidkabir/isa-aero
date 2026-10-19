@@ -4,14 +4,14 @@ build-backend = "hatchling.build"
 
 [project]
 name = "isa-aero"
-version = "1.0.0"
-description = "ISA atmosphere and aerodynamics utilities: layered standard atmosphere model, airspeed conversions, and basic aero quantities"
+version = "1.1.0"
+description = "ISA atmosphere and aerodynamics utilities: layered standard atmosphere model, airspeed conversions, altimetry (pressure/density altitude, QNH/QFE), and basic aero quantities"
 readme = "README.md"
 license = { text = "MIT" }
 authors = [{ name = "Sajid Kabir Saji" }]
 requires-python = ">=3.10"
 dependencies = []
-keywords = ["isa", "atmosphere", "aerodynamics", "aerospace", "airspeed", "flight"]
+keywords = ["isa", "atmosphere", "aerodynamics", "aerospace", "airspeed", "flight", "altimetry", "qnh", "density-altitude"]
 classifiers = [
   "Development Status :: 5 - Production/Stable",
   "Intended Audience :: Science/Research",

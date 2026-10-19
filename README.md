@@ -32,8 +32,13 @@ such as [solar-uav-sim](https://github.com/sajidkabir/solar-uav-sim).
   handled properly. Both directions, both round-trip exactly.
 - **Aero helpers**: dynamic pressure, Reynolds number, Mach number, lift
   and drag forces from Cl / Cd, and a stall speed helper.
+- **Altimetry**: pressure altitude and density altitude from measured
+  pressure and temperature, QNH / QFE reduction for any field elevation,
+  altimeter readings for a given QNH setting, flight-level lookup, and
+  feet / hPa / inHg converters.
 - **CLI**: `at` prints the full ISA state at an altitude, `convert` turns
-  a true airspeed into EAS and CAS at an altitude.
+  a true airspeed into EAS and CAS at an altitude, and `altimetry` prints
+  a full pressure/density altitude report from a QNH or station pressure.
 - **No dependencies**: standard library only. It installs anywhere Python
   3.10 or newer runs.
 
@@ -91,6 +96,29 @@ sea level (EAS), while the pitot-based calibrated speed reads higher,
 about 145 m/s, because it also carries the compressibility of the air at
 Mach 0.85.
 
+Print a full altimetry report from a METAR-style QNH, temperature, and
+field elevation:
+
+```bash
+isa-aero altimetry --qnh-hpa 1002 --temp-c 33 --field-elev-ft 150
+```
+
+```text
+Altimetry report (ISA column, QNH-scaled)
+  Field elevation:      150 ft (46 m)
+  QNH:                  1002.0 hPa (29.59 inHg)
+  QFE (station press.): 996.6 hPa
+  Pressure altitude:    458 ft (140 m)
+  OAT:                  33.0 C (ISA deviation +18.9 C)
+  Density altitude:     2614 ft (797 m)
+  Nearest flight level: FL5
+```
+
+The wing and engine feel the density altitude, 2614 ft, not the 458 ft
+the altimeter suggests. A measured station pressure works too
+(`--pressure-hpa` instead of `--qnh-hpa`); omitting `--temp-c` assumes
+the ISA temperature at the pressure altitude.
+
 ### Python API
 
 ```python
@@ -103,6 +131,12 @@ print(density(5000.0))            # 0.7361 kg/m3
 print(speed_of_sound(0.0))        # 340.29 m/s
 print(tas_to_eas(250.0, 11000.0)) # EAS at altitude
 print(tas_to_cas(250.0, 11000.0)) # CAS at altitude
+
+from isa_aero import density_altitude, pressure_altitude, qnh
+
+print(pressure_altitude(84560.0))        # about 1500 m
+print(density_altitude(84560.0, 303.15)) # hot day: well above 1500 m
+print(qnh(90000.0, 1000.0) / 100)        # QNH in hPa at a 1000 m field
 ```
 
 ## How it works
@@ -111,6 +145,7 @@ print(tas_to_cas(250.0, 11000.0)) # CAS at altitude
 | --- | --- |
 | `atmosphere.py` | Layered ISA model: temperature, pressure, density, speed of sound, viscosity, geopotential conversion |
 | `aero.py` | Dynamic pressure, Reynolds and Mach numbers, airspeed conversions, lift, drag, stall speed |
+| `altimetry.py` | Pressure/density altitude, QNH/QFE, indicated altitude, flight levels, aviation unit converters |
 | `cli.py` | Command-line interface |
 
 Key relations:
@@ -126,6 +161,13 @@ Key relations:
 - CAS from TAS via the impact pressure: q_c = p * ((1 + 0.2 * M^2)^3.5 - 1),
   then read as a sea-level speed
 - Stall speed: V_s = sqrt(2 * m * g / (rho * S * Cl_max))
+- Pressure altitude: the ISA altitude h with p_isa(h) = measured pressure
+  (found by bisection, exact inverse of the model)
+- Density altitude: the ISA altitude h with rho_isa(h) = p / (R * T_measured)
+- QNH: station pressure reduced to sea level,
+  QNH = QFE * (P_0 / p_isa(field elevation))
+- Altimeter set to QNH reads the altitude h in the QNH-scaled column with
+  p_isa(h) * QNH / P_0 = ambient pressure
 
 Layer base pressures are propagated from the sea-level value rather than
 typed in from a table, so temperature and pressure are continuous across
@@ -134,7 +176,7 @@ sea-level definition.
 
 ## Validation and sanity checks
 
-The test suite (18 tests) checks the model against the published ISA
+The test suite (42 tests) checks the model against the published ISA
 tables, not just against itself:
 
 - Sea-level values match the definition: 288.15 K, 101325 Pa, 1.225 kg/m3,
@@ -151,6 +193,15 @@ tables, not just against itself:
 - Airspeed conversions round-trip exactly at altitude, EAS equals TAS at
   sea level, and CAS sits above EAS at altitude, as compressibility
   requires.
+- Altimetry inversions round-trip exactly against the forward model at
+  nine altitudes from 0 to 51 km, and reproduce the published table
+  (22632 Pa inverts to 11 km).
+- QNH reduction matches the standard barometric formula: 900 hPa at a
+  1000 m field reduces to about 1014.6 hPa, and QFE inverts QNH exactly.
+- The altimeter-setting rule of thumb holds: 1 hPa of setting moves the
+  reading about 27-30 ft near sea level.
+- A hot-and-high check: 5000 ft pressure altitude at 30 C gives a density
+  altitude near 8000 ft, inside the 120-ft-per-degree rule-of-thumb band.
 
 ## Honest limitations
 
@@ -163,6 +214,13 @@ tables, not just against itself:
   pitot (Rayleigh) relations are future work.
 - Viscosity uses Sutherland's formula with standard air constants; it is
   a model of dry air, not a gas-property database.
+- Altimetry assumes the ISA temperature column: QNH reduction scales the
+  whole column to the reported sea-level pressure, and non-standard lapse
+  rates are not modelled. Density altitude uses dry-air density; humidity
+  (virtual temperature) is not corrected.
+- Below sea level the troposphere lapse rate is extended to -2000 m so
+  that high-pressure days and below-sea-level fields give answers. Those
+  values are an extrapolation, not tabulated ISA.
 
 These are deliberate. Each one is a clean extension point, listed below.
 
@@ -173,11 +231,10 @@ Ideas are welcome. Roughly in order of expected value:
 - **Off-standard atmospheres**: ISA plus or minus a temperature offset,
   and hot / cold day variants, which is what real performance charts use.
 - **Supersonic pitot relations** so CAS conversions cover Mach above 1.
-- **Pressure altitude and altimetry helpers**: QNH / QFE conversions,
-  flight-level lookup, density altitude.
 - **Above 51 km**: extend the layer table into the mesosphere.
-- **Unit wrappers**: knots, feet, and inHg convenience conversions for
-  cockpit-facing tools, kept out of the SI core.
+- **Unit wrappers**: knots and remaining cockpit unit conveniences, kept
+  out of the SI core (feet, hPa, and inHg converters already ship with
+  the altimetry module).
 - **A standard-atmosphere table generator** that emits the classic ISA
   table as CSV or markdown for teaching material.
 - **Humidity correction** for virtual temperature and density.
