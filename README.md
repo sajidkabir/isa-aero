@@ -1,4 +1,5 @@
 # isa-aero
+> Try it in your browser: [sajidkabir.com/isa-aero](https://sajidkabir.com/isa-aero) · Install: `pip install isa-aero`
 
 [![CI](https://github.com/sajidkabir/isa-aero/actions/workflows/ci.yml/badge.svg)](https://github.com/sajidkabir/isa-aero/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
